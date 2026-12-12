@@ -10,9 +10,11 @@ name: Shared release-please chain
 #   3. if everything passes, the PR is squash-merged and its branch deleted;
 #   4. release-please runs again and creates the tag and GitHub release;
 #   5. with publish-packages, the tagged commit is packed and its NuGet
-#      packages pushed to the organisation's GitHub Packages feed, and to
-#      nuget.org as well when the caller passes NUGET_API_KEY.
+#      packages pushed to the organisation's GitHub Packages feed.
 # With republish-tag the chain is skipped and only step 5 runs, for that tag.
+# The tag_name output lets the caller add its own job after a release, such
+# as a push to nuget.org: nuget.org's trusted publishing names the workflow
+# file of the publishing repository, so that job belongs in the caller.
 # No personal access token (a public_repo token cannot reach a private repo)
 # and no branch protection (not available on private repos without a paid
 # plan) are needed.
@@ -50,10 +52,10 @@ on:
         type: string
         required: false
         default: ''
-    secrets:
-      NUGET_API_KEY:
-        description: 'nuget.org API key. When given, the packages are public: pushed to nuget.org too.'
-        required: false
+    outputs:
+      tag_name:
+        description: 'Tag of the release this run cut or republished; empty when it released nothing.'
+        value: ${{ inputs['republish-tag'] || jobs.merge-release-pr.outputs.tag_name || jobs.release-please.outputs.tag_name }}
 
 concurrency:
   group: release
@@ -166,15 +168,3 @@ jobs:
           dotnet nuget push 'packages/*.nupkg'
           --source "https://nuget.pkg.github.com/${GITHUB_REPOSITORY_OWNER}/index.json"
           --api-key "$NUGET_TOKEN" --skip-duplicate
-
-      # A secret cannot be tested in a step's if:, so the script tests it.
-      # nuget.org never lets a version be replaced or deleted, only unlisted.
-      - name: Push to nuget.org
-        env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
-        run: |
-          if [ -z "$NUGET_API_KEY" ]; then
-            echo 'No NUGET_API_KEY: the packages stay on GitHub Packages only.'
-            exit 0
-          fi
-          dotnet nuget push 'packages/*.nupkg' --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY" --skip-duplicate
