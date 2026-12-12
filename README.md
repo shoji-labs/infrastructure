@@ -56,6 +56,33 @@ jobs:
 Pin to a tag instead of `@main` if you want template changes to be explicit
 upgrades.
 
+### NuGet packages
+
+A repo whose projects pack (`IsPackable`) can have them checked and published:
+
+```yaml
+# ci.yml: a package that no longer packs fails the PR
+    uses: shoji-labs/infrastructure/.github/workflows/dotnet-ci.yml@main
+    with:
+      pack: true
+
+# release.yml: each release pushes its packages to the org's GitHub Packages feed
+permissions:
+  contents: write
+  pull-requests: write
+  packages: write
+jobs:
+  release:
+    uses: shoji-labs/infrastructure/.github/workflows/dotnet-release.yml@main
+    with:
+      publish-packages: true
+```
+
+Every packable project needs `RepositoryUrl` set to the publishing repo:
+GitHub Packages uses it to tie the package to the repo whose token pushes it.
+Another repo's workflow reads the packages only after it is given access
+under each package's settings ("Manage Actions access").
+
 ## Why the macOS matrix is `main`-only
 
 The org is on the free plan: macOS minutes bill at 10x and consumed most of
