@@ -78,6 +78,18 @@ jobs:
       publish-packages: true
 ```
 
+### NativeAOT
+
+A repo whose libraries must work compiled ahead of time names a program that
+uses them. CI publishes it with NativeAOT and runs it on Windows and Linux,
+x64 and ARM64, and on macOS on pushes to main; its exit code is the result:
+
+```yaml
+    uses: shoji-labs/infrastructure/.github/workflows/dotnet-ci.yml@main
+    with:
+      native-aot-project: tests/Example.NativeAot/Example.NativeAot.csproj
+```
+
 A repo that consumes the feed names it in its `nuget.config` with
 `%GITHUB_PACKAGES_TOKEN%` as the password; the shared jobs set that variable
 to the run's token, and the caller grants `packages: read`.

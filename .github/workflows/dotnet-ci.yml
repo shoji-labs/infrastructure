@@ -25,6 +25,11 @@ on:
         type: boolean
         required: false
         default: false
+      native-aot-project:
+        description: 'A program (.csproj) that proves the libraries work compiled ahead of time: published with NativeAOT and run on every platform, x64 and ARM64. Its exit code is the result.'
+        type: string
+        required: false
+        default: ''
       macos-on-main:
         description: 'Add a macOS job on pushes to main.'
         type: boolean
@@ -70,3 +75,36 @@ jobs:
       - name: Pack
         if: inputs.pack
         run: dotnet pack --configuration Release --no-build --output packages
+
+  # The program is compiled for the machine it runs on, so each platform and
+  # architecture needs a runner of its own. macOS follows the rule above.
+  native-aot:
+    name: NativeAOT (${{ matrix.os }})
+    if: inputs['native-aot-project'] != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ contains(fromJSON('["pull_request", "pull_request_target"]'), github.event_name) && fromJSON('["windows-latest", "windows-11-arm", "ubuntu-latest", "ubuntu-24.04-arm"]') || (inputs['macos-on-main'] && fromJSON('["windows-latest", "windows-11-arm", "ubuntu-latest", "ubuntu-24.04-arm", "macos-latest"]') || fromJSON('["windows-latest", "windows-11-arm", "ubuntu-latest", "ubuntu-24.04-arm"]')) }}
+    runs-on: ${{ matrix.os }}
+    env:
+      GITHUB_PACKAGES_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.head.sha || '' }}
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ inputs.dotnet-versions }}
+
+      - name: Publish with NativeAOT
+        run: dotnet publish "${{ inputs['native-aot-project'] }}" --configuration Release --output native-aot
+
+      - name: Run the native program
+        shell: pwsh
+        env:
+          PROJECT: ${{ inputs['native-aot-project'] }}
+        run: |
+          $program = Join-Path native-aot ([IO.Path]::GetFileNameWithoutExtension($env:PROJECT))
+          & $program
+          exit $LASTEXITCODE
