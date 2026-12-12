@@ -8,12 +8,15 @@ name: Shared release-please chain
 #   1. release-please opens or updates the release PR;
 #   2. the release PR's branch is built and tested on Windows + Linux;
 #   3. if everything passes, the PR is squash-merged and its branch deleted;
-#   4. release-please runs again and creates the tag and GitHub release.
+#   4. release-please runs again and creates the tag and GitHub release;
+#   5. with publish-packages, the tagged commit is packed and its NuGet
+#      packages pushed to the organisation's GitHub Packages feed.
 # No personal access token (a public_repo token cannot reach a private repo)
 # and no branch protection (not available on private repos without a paid
 # plan) are needed.
 #
-# Caller must grant: contents: write, pull-requests: write.
+# Caller must grant: contents: write, pull-requests: write, and with
+# publish-packages also packages: write.
 
 on:
   workflow_call:
@@ -35,6 +38,11 @@ on:
         default: |
           8.0.x
           10.0.x
+      publish-packages:
+        description: 'Pack the release and push its NuGet packages to GitHub Packages.'
+        type: boolean
+        required: false
+        default: false
 
 concurrency:
   group: release
@@ -47,6 +55,7 @@ jobs:
     outputs:
       pr: ${{ steps.release.outputs.pr }}
       release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
       - uses: googleapis/release-please-action@v4
         id: release
@@ -85,6 +94,9 @@ jobs:
     name: Merge release PR and tag
     needs: [release-please, test-release-pr]
     runs-on: ubuntu-latest
+    outputs:
+      release_created: ${{ steps.tag.outputs.release_created }}
+      tag_name: ${{ steps.tag.outputs.tag_name }}
     steps:
       - name: Squash-merge the release PR
         env:
@@ -95,7 +107,43 @@ jobs:
       # The merge above was made with GITHUB_TOKEN, so it starts no new run:
       # create the tag and release here instead.
       - name: Tag and release
+        id: tag
         uses: googleapis/release-please-action@v4
         with:
           config-file: ${{ inputs.config-file }}
           manifest-file: ${{ inputs.manifest-file }}
+
+  publish-packages:
+    name: Publish NuGet packages
+    needs: [release-please, merge-release-pr]
+    # The release is cut by the merge job in the usual run, and by the first
+    # job when the release PR was merged by hand. always(): the merge job is
+    # skipped in that second case, and a skipped need would skip this job too.
+    if: >-
+      always() && inputs['publish-packages'] &&
+      (needs['merge-release-pr'].outputs.release_created == 'true' ||
+       needs['release-please'].outputs.release_created == 'true')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs['merge-release-pr'].outputs.tag_name || needs['release-please'].outputs.tag_name }}
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ inputs.dotnet-versions }}
+
+      - name: Pack
+        run: dotnet pack --configuration Release --output packages
+
+      # --skip-duplicate: a rerun of this job must not fail on what it already pushed.
+      - name: Push to GitHub Packages
+        env:
+          NUGET_TOKEN: ${{ github.token }}
+        run: >-
+          dotnet nuget push 'packages/*.nupkg'
+          --source "https://nuget.pkg.github.com/${GITHUB_REPOSITORY_OWNER}/index.json"
+          --api-key "$NUGET_TOKEN" --skip-duplicate

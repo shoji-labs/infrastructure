@@ -20,6 +20,11 @@ on:
         default: |
           8.0.x
           10.0.x
+      pack:
+        description: 'Also pack the NuGet packages, so a package that no longer packs fails the PR.'
+        type: boolean
+        required: false
+        default: false
       macos-on-main:
         description: 'Add a macOS job on pushes to main.'
         type: boolean
@@ -57,3 +62,7 @@ jobs:
 
       - name: Test
         run: dotnet test --configuration Release --no-build
+
+      - name: Pack
+        if: inputs.pack
+        run: dotnet pack --configuration Release --no-build --output packages
