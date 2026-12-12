@@ -80,14 +80,18 @@ jobs:
 
 ### NativeAOT
 
-A repo whose libraries must work compiled ahead of time names a program that
-uses them. CI publishes it with NativeAOT and runs it on Windows and Linux,
-x64 and ARM64, and on macOS on pushes to main; its exit code is the result:
+A repo whose libraries must work compiled ahead of time names a project that
+uses them, and the command that uses what it publishes. CI publishes the
+project with NativeAOT to the folder `native-aot` and runs the command, on
+Windows and Linux, x64 and ARM64, and on macOS on pushes to main. The
+command's exit code is the result:
 
 ```yaml
     uses: shoji-labs/infrastructure/.github/workflows/dotnet-ci.yml@main
     with:
       native-aot-project: tests/Example.NativeAot/Example.NativeAot.csproj
+      # A native library: a script loads it and calls its export.
+      native-aot-run: ./tools/Test-NativeLibrary.ps1 -Directory native-aot -Name Example.NativeAot
 ```
 
 A repo that consumes the feed names it in its `nuget.config` with
