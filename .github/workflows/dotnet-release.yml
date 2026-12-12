@@ -124,9 +124,9 @@ jobs:
       (needs['merge-release-pr'].outputs.release_created == 'true' ||
        needs['release-please'].outputs.release_created == 'true')
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
+    # No permissions block: a job that asks for packages: write fails every
+    # caller that has not granted it at startup, whether or not it publishes.
+    # The caller's own grant is inherited.
     steps:
       - uses: actions/checkout@v4
         with:
