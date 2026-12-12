@@ -103,7 +103,8 @@ jobs:
           dotnet-version: ${{ inputs.dotnet-versions }}
 
       - name: Publish with NativeAOT
-        run: dotnet publish "${{ inputs['native-aot-project'] }}" --configuration Release --output native-aot
+        # A native library has no runtime of its own to default to: the runner's is named.
+        run: dotnet publish "${{ inputs['native-aot-project'] }}" --configuration Release --output native-aot --use-current-runtime
 
       - name: Use what was published
         shell: pwsh
