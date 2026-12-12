@@ -103,3 +103,7 @@ October's quota. Pull requests therefore run Windows+Linux only, and pushes to
 `main` add macOS. The self-hosted ARM64 Mac carries the `macos-latest` label,
 so when it is online it takes those jobs and no hosted minutes are spent;
 when it is offline the run falls back to the hosted runner.
+
+## Assets
+
+`assets/` holds pictures that pages outside GitHub show, such as a package's page on nuget.org: this repository is public, so its files load without signing in. `assets/shojitty` has the screenshots the ShojiTty packages' readme uses.
