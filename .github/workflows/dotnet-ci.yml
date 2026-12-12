@@ -26,7 +26,12 @@ on:
         required: false
         default: false
       native-aot-project:
-        description: 'A program (.csproj) that proves the libraries work compiled ahead of time: published with NativeAOT and run on every platform, x64 and ARM64. Its exit code is the result.'
+        description: 'A project (.csproj) that proves the libraries work compiled ahead of time: published with NativeAOT to the folder native-aot on every platform, x64 and ARM64.'
+        type: string
+        required: false
+        default: ''
+      native-aot-run:
+        description: 'The pwsh command that uses what native-aot-project published (loads the native library and calls it, or runs the program). Its exit code is the result.'
         type: string
         required: false
         default: ''
@@ -76,7 +81,7 @@ jobs:
         if: inputs.pack
         run: dotnet pack --configuration Release --no-build --output packages
 
-  # The program is compiled for the machine it runs on, so each platform and
+  # The code is compiled for the machine it runs on, so each platform and
   # architecture needs a runner of its own. macOS follows the rule above.
   native-aot:
     name: NativeAOT (${{ matrix.os }})
@@ -100,11 +105,8 @@ jobs:
       - name: Publish with NativeAOT
         run: dotnet publish "${{ inputs['native-aot-project'] }}" --configuration Release --output native-aot
 
-      - name: Run the native program
+      - name: Use what was published
         shell: pwsh
-        env:
-          PROJECT: ${{ inputs['native-aot-project'] }}
         run: |
-          $program = Join-Path native-aot ([IO.Path]::GetFileNameWithoutExtension($env:PROJECT))
-          & $program
+          ${{ inputs['native-aot-run'] }}
           exit $LASTEXITCODE
