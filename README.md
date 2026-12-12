@@ -87,18 +87,14 @@ GitHub Packages uses it to tie the package to the repo whose token pushes it.
 Another repo's workflow reads the packages only after it is given access
 under each package's settings ("Manage Actions access").
 
-To make the packages public, pass a nuget.org API key; each release is then
-pushed to nuget.org as well, where a version can never be replaced or deleted:
-
-```yaml
-    with:
-      publish-packages: true
-    secrets:
-      NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
-```
+To make the packages public, add a job to the caller's own `release.yml` that
+runs after the shared one and pushes to nuget.org with trusted publishing
+(`NuGet/login`, `id-token: write`); nuget.org's policy names that file. The
+shared workflow's `tag_name` output is the release to pack, empty when the run
+released nothing. See shoji-labs/ShojiTty.
 
 `republish-tag` publishes an existing tag's packages again and does nothing
-else - for a release cut before the key was set.
+else.
 
 ## Why the macOS matrix is `main`-only
 
