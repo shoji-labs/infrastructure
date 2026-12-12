@@ -75,6 +75,10 @@ jobs:
         # as much).
         os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
+    # A nuget.config can read the organisation's GitHub Packages feed with this
+    # (%GITHUB_PACKAGES_TOKEN%); the caller grants packages: read for it to work.
+    env:
+      GITHUB_PACKAGES_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -127,6 +131,8 @@ jobs:
     # No permissions block: a job that asks for packages: write fails every
     # caller that has not granted it at startup, whether or not it publishes.
     # The caller's own grant is inherited.
+    env:
+      GITHUB_PACKAGES_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
         with:

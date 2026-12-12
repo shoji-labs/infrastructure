@@ -78,6 +78,10 @@ jobs:
       publish-packages: true
 ```
 
+A repo that consumes the feed names it in its `nuget.config` with
+`%GITHUB_PACKAGES_TOKEN%` as the password; the shared jobs set that variable
+to the run's token, and the caller grants `packages: read`.
+
 Every packable project needs `RepositoryUrl` set to the publishing repo:
 GitHub Packages uses it to tie the package to the repo whose token pushes it.
 Another repo's workflow reads the packages only after it is given access
