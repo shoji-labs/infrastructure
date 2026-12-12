@@ -10,7 +10,9 @@ name: Shared release-please chain
 #   3. if everything passes, the PR is squash-merged and its branch deleted;
 #   4. release-please runs again and creates the tag and GitHub release;
 #   5. with publish-packages, the tagged commit is packed and its NuGet
-#      packages pushed to the organisation's GitHub Packages feed.
+#      packages pushed to the organisation's GitHub Packages feed, and to
+#      nuget.org as well when the caller passes NUGET_API_KEY.
+# With republish-tag the chain is skipped and only step 5 runs, for that tag.
 # No personal access token (a public_repo token cannot reach a private repo)
 # and no branch protection (not available on private repos without a paid
 # plan) are needed.
@@ -43,6 +45,15 @@ on:
         type: boolean
         required: false
         default: false
+      republish-tag:
+        description: 'Publish the packages of this existing tag again, and do nothing else.'
+        type: string
+        required: false
+        default: ''
+    secrets:
+      NUGET_API_KEY:
+        description: 'nuget.org API key. When given, the packages are public: pushed to nuget.org too.'
+        required: false
 
 concurrency:
   group: release
@@ -51,6 +62,7 @@ concurrency:
 jobs:
   release-please:
     name: Release PR / tag
+    if: inputs['republish-tag'] == ''
     runs-on: ubuntu-latest
     outputs:
       pr: ${{ steps.release.outputs.pr }}
@@ -66,7 +78,7 @@ jobs:
   test-release-pr:
     name: Test release PR (${{ matrix.os }})
     needs: release-please
-    if: needs['release-please'].outputs.pr != ''
+    if: inputs['republish-tag'] == '' && needs['release-please'].outputs.pr != ''
     strategy:
       fail-fast: true
       matrix:
@@ -125,7 +137,8 @@ jobs:
     # skipped in that second case, and a skipped need would skip this job too.
     if: >-
       always() && inputs['publish-packages'] &&
-      (needs['merge-release-pr'].outputs.release_created == 'true' ||
+      (inputs['republish-tag'] != '' ||
+       needs['merge-release-pr'].outputs.release_created == 'true' ||
        needs['release-please'].outputs.release_created == 'true')
     runs-on: ubuntu-latest
     # No permissions block: a job that asks for packages: write fails every
@@ -136,7 +149,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs['merge-release-pr'].outputs.tag_name || needs['release-please'].outputs.tag_name }}
+          ref: ${{ inputs['republish-tag'] || needs['merge-release-pr'].outputs.tag_name || needs['release-please'].outputs.tag_name }}
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -153,3 +166,15 @@ jobs:
           dotnet nuget push 'packages/*.nupkg'
           --source "https://nuget.pkg.github.com/${GITHUB_REPOSITORY_OWNER}/index.json"
           --api-key "$NUGET_TOKEN" --skip-duplicate
+
+      # A secret cannot be tested in a step's if:, so the script tests it.
+      # nuget.org never lets a version be replaced or deleted, only unlisted.
+      - name: Push to nuget.org
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: |
+          if [ -z "$NUGET_API_KEY" ]; then
+            echo 'No NUGET_API_KEY: the packages stay on GitHub Packages only.'
+            exit 0
+          fi
+          dotnet nuget push 'packages/*.nupkg' --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY" --skip-duplicate
