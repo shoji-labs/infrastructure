@@ -87,6 +87,19 @@ GitHub Packages uses it to tie the package to the repo whose token pushes it.
 Another repo's workflow reads the packages only after it is given access
 under each package's settings ("Manage Actions access").
 
+To make the packages public, pass a nuget.org API key; each release is then
+pushed to nuget.org as well, where a version can never be replaced or deleted:
+
+```yaml
+    with:
+      publish-packages: true
+    secrets:
+      NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+```
+
+`republish-tag` publishes an existing tag's packages again and does nothing
+else - for a release cut before the key was set.
+
 ## Why the macOS matrix is `main`-only
 
 The org is on the free plan: macOS minutes bill at 10x and consumed most of
