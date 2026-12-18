@@ -1,14 +1,17 @@
 name: Shared .NET CI
 
-# Reusable workflow: build + test on every platform pwsh 7 runs on.
-# macOS runs on pushes to main only - the org is private, a macOS minute
-# costs ten Linux minutes, and the self-hosted Mac (label macos-latest)
-# takes these jobs when online. See infrastructure/README.md.
+# Reusable workflow: build + test on every platform pwsh 7 runs on, Windows,
+# Linux and macOS. Every step runs in pwsh, on every runner.
 #
-# PR callers must trigger with pull_request_target: GitHub cannot resolve a
-# private cross-repo reusable workflow from a plain pull_request run, and the
-# checkout below pins the PR's own commit. Safe for this org: only a single
-# trusted author pushes branches, no forks.
+# macOS: a public repository runs it on every event, pull requests included
+# (GitHub-hosted runners cost a public repository nothing). A private one
+# runs it on pushes to main only, where a macOS minute costs ten Linux
+# minutes; the self-hosted Mac (label macos-latest) takes those jobs when
+# online. See infrastructure/README.md.
+#
+# A release-please branch is skipped: the release chain (dotnet-release.yml)
+# builds and tests it itself, then merges it and deletes the branch, which
+# left this run failing on every release PR.
 
 on:
   workflow_call:
@@ -36,7 +39,7 @@ on:
         required: false
         default: ''
       macos-on-main:
-        description: 'Add a macOS job on pushes to main.'
+        description: 'Test on macOS: on every event in a public repository, on pushes to main in a private one. False leaves macOS out.'
         type: boolean
         required: false
         default: true
@@ -44,13 +47,45 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: pwsh
+
 jobs:
+  # Which runners the jobs below use, worked out once.
+  platforms:
+    name: Platforms
+    if: ${{ !startsWith(github.head_ref, 'release-please--') }}
+    runs-on: ubuntu-latest
+    outputs:
+      test: ${{ steps.pick.outputs.test }}
+      native-aot: ${{ steps.pick.outputs.native-aot }}
+    steps:
+      - id: pick
+        env:
+          MACOS: ${{ inputs['macos-on-main'] }}
+          PRIVATE: ${{ github.event.repository.private }}
+          PULL_REQUEST: ${{ contains(fromJSON('["pull_request", "pull_request_target"]'), github.event_name) }}
+        run: |
+          $test = @('windows-latest', 'ubuntu-latest')
+          # The code is compiled for the machine it runs on, so each platform
+          # and architecture needs a runner of its own.
+          $nativeAot = @('windows-latest', 'windows-11-arm', 'ubuntu-latest', 'ubuntu-24.04-arm')
+          $macos = $env:MACOS -eq 'true' -and ($env:PRIVATE -ne 'true' -or $env:PULL_REQUEST -ne 'true')
+          if ($macos) {
+              $test += 'macos-latest'
+              $nativeAot += 'macos-latest'
+          }
+          "test=$(ConvertTo-Json -Compress -InputObject $test)" >> $env:GITHUB_OUTPUT
+          "native-aot=$(ConvertTo-Json -Compress -InputObject $nativeAot)" >> $env:GITHUB_OUTPUT
+
   test:
     name: Build and test (${{ matrix.os }})
+    needs: platforms
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ contains(fromJSON('["pull_request", "pull_request_target"]'), github.event_name) && fromJSON('["windows-latest", "ubuntu-latest"]') || (inputs['macos-on-main'] && fromJSON('["windows-latest", "ubuntu-latest", "macos-latest"]') || fromJSON('["windows-latest", "ubuntu-latest"]')) }}
+        os: ${{ fromJSON(needs.platforms.outputs.test) }}
     runs-on: ${{ matrix.os }}
     # A nuget.config can read the organisation's GitHub Packages feed with this
     # (%GITHUB_PACKAGES_TOKEN%); the caller grants packages: read for it to work.
@@ -81,15 +116,14 @@ jobs:
         if: inputs.pack
         run: dotnet pack --configuration Release --no-build --output packages
 
-  # The code is compiled for the machine it runs on, so each platform and
-  # architecture needs a runner of its own. macOS follows the rule above.
   native-aot:
     name: NativeAOT (${{ matrix.os }})
+    needs: platforms
     if: inputs['native-aot-project'] != ''
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ contains(fromJSON('["pull_request", "pull_request_target"]'), github.event_name) && fromJSON('["windows-latest", "windows-11-arm", "ubuntu-latest", "ubuntu-24.04-arm"]') || (inputs['macos-on-main'] && fromJSON('["windows-latest", "windows-11-arm", "ubuntu-latest", "ubuntu-24.04-arm", "macos-latest"]') || fromJSON('["windows-latest", "windows-11-arm", "ubuntu-latest", "ubuntu-24.04-arm"]')) }}
+        os: ${{ fromJSON(needs.platforms.outputs.native-aot) }}
     runs-on: ${{ matrix.os }}
     env:
       GITHUB_PACKAGES_TOKEN: ${{ github.token }}
@@ -104,10 +138,11 @@ jobs:
 
       - name: Publish with NativeAOT
         # A native library has no runtime of its own to default to: the runner's is named.
-        run: dotnet publish "${{ inputs['native-aot-project'] }}" --configuration Release --output native-aot --use-current-runtime
+        env:
+          PROJECT: ${{ inputs['native-aot-project'] }}
+        run: dotnet publish $env:PROJECT --configuration Release --output native-aot --use-current-runtime
 
       - name: Use what was published
-        shell: pwsh
         run: |
           ${{ inputs['native-aot-run'] }}
           exit $LASTEXITCODE

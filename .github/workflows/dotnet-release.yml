@@ -6,7 +6,8 @@ name: Shared release-please chain
 # opened by it gets no CI, and merging it with GITHUB_TOKEN would not trigger
 # the run that tags the release. Instead this one run does the whole chain:
 #   1. release-please opens or updates the release PR;
-#   2. the release PR's branch is built and tested on Windows + Linux;
+#   2. the release PR's branch is built and tested on Windows + Linux, and
+#      macOS in a public repository;
 #   3. if everything passes, the PR is squash-merged and its branch deleted;
 #   4. release-please runs again and creates the tag and GitHub release;
 #   5. with publish-packages, the tagged commit is packed and its NuGet
@@ -21,6 +22,8 @@ name: Shared release-please chain
 #
 # Caller must grant: contents: write, pull-requests: write, and with
 # publish-packages also packages: write.
+#
+# Every step runs in pwsh, on every runner.
 
 on:
   workflow_call:
@@ -61,6 +64,10 @@ concurrency:
   group: release
   cancel-in-progress: false
 
+defaults:
+  run:
+    shell: pwsh
+
 jobs:
   release-please:
     name: Release PR / tag
@@ -84,10 +91,10 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        # No macOS: the release PR only bumps versions of code main already
-        # tested on macOS (see dotnet-ci.yml: macOS minutes cost ten times
-        # as much).
-        os: [windows-latest, ubuntu-latest]
+        # macOS in a public repository, where GitHub-hosted runners cost
+        # nothing; not in a private one, where its minutes cost ten times as
+        # much and main has already been tested on macOS (dotnet-ci.yml).
+        os: ${{ github.event.repository.private && fromJSON('["windows-latest", "ubuntu-latest"]') || fromJSON('["windows-latest", "ubuntu-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     # A nuget.config can read the organisation's GitHub Packages feed with this
     # (%GITHUB_PACKAGES_TOKEN%); the caller grants packages: read for it to work.
@@ -120,7 +127,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ fromJSON(needs['release-please'].outputs.pr).number }}
-        run: gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --squash --delete-branch
+        run: gh pr merge $env:PR_NUMBER --repo $env:GITHUB_REPOSITORY --squash --delete-branch
 
       # The merge above was made with GITHUB_TOKEN, so it starts no new run:
       # create the tag and release here instead.
@@ -166,5 +173,5 @@ jobs:
           NUGET_TOKEN: ${{ github.token }}
         run: >-
           dotnet nuget push 'packages/*.nupkg'
-          --source "https://nuget.pkg.github.com/${GITHUB_REPOSITORY_OWNER}/index.json"
-          --api-key "$NUGET_TOKEN" --skip-duplicate
+          --source "https://nuget.pkg.github.com/$env:GITHUB_REPOSITORY_OWNER/index.json"
+          --api-key $env:NUGET_TOKEN --skip-duplicate
