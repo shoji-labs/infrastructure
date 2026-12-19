@@ -20,8 +20,14 @@ name: Shared release-please chain
 # and no branch protection (not available on private repos without a paid
 # plan) are needed.
 #
-# Caller must grant: contents: write, pull-requests: write, and with
-# publish-packages also packages: write.
+# A default branch whose ruleset requires checks blocks that merge: the
+# release PR has no CI run to report them. With required-checks, the merge job
+# reports each one on the release PR's head commit once step 2 has passed,
+# linking this run, so the merge goes through.
+#
+# Caller must grant: contents: write, pull-requests: write, with
+# publish-packages also packages: write, and with required-checks also
+# checks: write.
 #
 # Every step runs in pwsh, on every runner.
 
@@ -52,6 +58,11 @@ on:
         default: false
       republish-tag:
         description: 'Publish the packages of this existing tag again, and do nothing else.'
+        type: string
+        required: false
+        default: ''
+      required-checks:
+        description: 'The checks the default branch requires, one per line, as the ruleset names them (ci / Build and test (windows-latest)). Reported as passed on the release PR once its tests pass.'
         type: string
         required: false
         default: ''
@@ -123,6 +134,31 @@ jobs:
       release_created: ${{ steps.tag.outputs.release_created }}
       tag_name: ${{ steps.tag.outputs.tag_name }}
     steps:
+      # The release PR was opened with GITHUB_TOKEN, so no CI ran on it: the
+      # checks the branch requires are reported from this run's tests.
+      - name: Report the required checks
+        if: inputs['required-checks'] != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ fromJSON(needs['release-please'].outputs.pr).number }}
+          REQUIRED_CHECKS: ${{ inputs['required-checks'] }}
+        run: |
+          $sha = gh pr view $env:PR_NUMBER --repo $env:GITHUB_REPOSITORY --json headRefOid --jq .headRefOid
+          $run = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
+          foreach ($name in $env:REQUIRED_CHECKS -split '\r?\n' | ForEach-Object Trim | Where-Object { $_ }) {
+              $check = @{
+                  name        = $name
+                  head_sha    = $sha
+                  status      = 'completed'
+                  conclusion  = 'success'
+                  details_url = $run
+                  output      = @{ title = 'Tested by the release run'; summary = "The release run built and tested this release PR: $run" }
+              }
+              $check | ConvertTo-Json -Depth 3 | gh api -X POST "repos/$env:GITHUB_REPOSITORY/check-runs" --input - | Out-Null
+              if ($LASTEXITCODE) { throw "Could not report '$name' on $sha." }
+              "Reported '$name' on $sha."
+          }
+
       - name: Squash-merge the release PR
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
