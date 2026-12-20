@@ -9,9 +9,12 @@ name: Shared .NET CI
 # minutes; the self-hosted Mac (label macos-latest) takes those jobs when
 # online. See infrastructure/README.md.
 #
-# A release-please branch is skipped: the release chain (dotnet-release.yml)
-# builds and tests it itself, then merges it and deletes the branch, which
-# left this run failing on every release PR.
+# A release-please branch is skipped when a bot pushed it: the release chain
+# (dotnet-release.yml) builds and tests it itself, then merges it and deletes
+# the branch, which left this run failing on every release PR. A person's push
+# to it ("Update branch", close and reopen) still runs: a repository ruleset
+# counts only the checks of runs the pull request itself triggered, so that
+# is the way to give a release PR its required checks.
 
 on:
   workflow_call:
@@ -55,7 +58,7 @@ jobs:
   # Which runners the jobs below use, worked out once.
   platforms:
     name: Platforms
-    if: ${{ !startsWith(github.head_ref, 'release-please--') }}
+    if: ${{ !startsWith(github.head_ref, 'release-please--') || !endsWith(github.triggering_actor, '[bot]') }}
     runs-on: ubuntu-latest
     outputs:
       test: ${{ steps.pick.outputs.test }}
