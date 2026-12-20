@@ -85,7 +85,7 @@ jobs:
     if: inputs['republish-tag'] == ''
     runs-on: ubuntu-latest
     outputs:
-      pr: ${{ steps.release.outputs.pr }}
+      pr: ${{ steps.release.outputs.pr || steps.open.outputs.pr }}
       release_created: ${{ steps.release.outputs.release_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
@@ -94,6 +94,23 @@ jobs:
         with:
           config-file: ${{ inputs.config-file }}
           manifest-file: ${{ inputs.manifest-file }}
+
+      # release-please reports a PR only when this run opened or changed it. After a
+      # failed merge the PR stays as it is, so without this the chain would skip it on
+      # every later run, until some other commit happened to update it.
+      - name: Find the open release PR
+        id: open
+        if: steps.release.outputs.pr == '' && steps.release.outputs.release_created != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $open = gh pr list --repo $env:GITHUB_REPOSITORY --state open --label 'autorelease: pending' `
+              --json number,headRefName | ConvertFrom-Json | Select-Object -First 1
+          if ($open) {
+              $pr = @{ number = $open.number; headBranchName = $open.headRefName } | ConvertTo-Json -Compress
+              "pr=$pr" >> $env:GITHUB_OUTPUT
+              "Open release PR #$($open.number) ($($open.headRefName)), unchanged by this run."
+          }
 
   test-release-pr:
     name: Test release PR (${{ matrix.os }})
